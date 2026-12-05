@@ -1,2 +1,3 @@
-# forge-dim8g9
-Built by AppForge: CodeGraph
+# CodeGraph
+
+Built by AppForge. Web files: `app/src/main/assets/www`. Backend: `server/`.

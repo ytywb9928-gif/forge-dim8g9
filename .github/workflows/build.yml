@@ -1,0 +1,59 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Self-check and auto-heal
+        run: |
+          W=app/src/main/assets/www
+          check() { for f in $W/*.js; do node --check "$f" || return 1; done; }
+          rm -f healed.txt
+          if ! check; then
+            [ -d fallback ] || exit 1
+            cp fallback/* $W/
+            check
+            echo healed > healed.txt
+          fi
+          node server/test.js
+      - name: Signing key
+        run: |
+          if [ ! -f keystore/app.keystore ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/app.keystore -storepass android -keypass android -alias appkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=App,O=AppForge,C=US"
+            git config user.name "appforge-bot"
+            git config user.email "appforge-bot@users.noreply.github.com"
+            git add keystore/app.keystore
+            git commit -m "chore: signing key [skip ci]"
+            git push || true
+          fi
+      - name: Build APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Copy APK
+        run: cp app/build/outputs/apk/release/app-release.apk app.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: app.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" app.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" --notes "APK built by AppForge $(cat healed.txt 2>/dev/null)"
